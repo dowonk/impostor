@@ -14,6 +14,14 @@ const VOTE_MIN = 60;
 const VOTE_MAX = 5 * 60;
 const GUESS_MIN = 30;
 const GUESS_MAX = 5 * 60;
+// Time the vote result overlay stays on screen for each voted-out player.
+// It matches the client overlay: 3s for the vote text + 3s for the role.
+const REVEAL_MS_PER_PLAYER = 6000;
+const REVEAL_BUFFER_MS = 600;
+// Time the guess result overlay stays on screen. It matches the client
+// overlay: 3s for the guess, 3s for the question, 3s for the answer.
+const GUESS_REVEAL_MS_PER_STEP = 3000;
+const GUESS_REVEAL_STEPS = 3;
 const MAX_WORD = 32;
 const MAX_CLUE = 24;
 const MAX_GUESS = 40;
@@ -160,12 +168,14 @@ function createRoom(roomId) {
     votedOut: [],
     guesses: new Map(),
     outcome: null,
-    reason: null
+    reason: null,
+    pendingResult: null
   };
 
   let discussionTimer = null;
   let voteTimer = null;
   let guessTimer = null;
+  let revealTimer = null;
 
   // Last time anything happened in this room.
   let lastActivity = Date.now();
@@ -262,10 +272,18 @@ function createRoom(roomId) {
     }
   }
 
+  function clearRevealTimer() {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+  }
+
   function clearAllTimers() {
     clearDiscussionTimer();
     clearVoteTimer();
     clearGuessTimer();
+    clearRevealTimer();
   }
 
   function clearRoundData() {
@@ -284,6 +302,7 @@ function createRoom(roomId) {
     game.guesses.clear();
     game.outcome = null;
     game.reason = null;
+    game.pendingResult = null;
     for (const player of game.players.values()) {
       player.role = null;
       player.clue = null;
@@ -399,7 +418,7 @@ function createRoom(roomId) {
       hostName: game.hostName,
       canJoin: game.phase === 'lobby' || game.phase === 'setup',
       canHost: !game.hostId && (game.phase === 'lobby' || game.phase === 'setup'),
-      canSpectate: ['clue', 'discussion', 'voting', 'guess', 'results'].includes(game.phase),
+      canSpectate: ['clue', 'discussion', 'voting', 'reveal', 'guess', 'guessReveal', 'results'].includes(game.phase),
       playerCount: count,
       players: present.map((player) => ({
         id: player.id,
@@ -419,9 +438,9 @@ function createRoom(roomId) {
     const players = Array.from(game.players.values());
     const count = players.length;
     const hasRoles = count >= MIN_PLAYERS;
-    const showClues = ['clue', 'discussion', 'voting', 'guess', 'results'].includes(game.phase);
+    const showClues = ['clue', 'discussion', 'voting', 'reveal', 'guess', 'guessReveal', 'results'].includes(game.phase);
     const counts = voteTally();
-    const orderedPlayers = ['voting', 'guess'].includes(game.phase)
+    const orderedPlayers = ['voting', 'reveal', 'guess', 'guessReveal'].includes(game.phase)
       ? players.slice().sort(compareByVotes(counts))
       : players;
 
@@ -443,13 +462,18 @@ function createRoom(roomId) {
         viewerRole === 'host' && game.crewWord
           ? { crew: game.crewWord, impostor: game.impostorWord }
           : null,
-      voteCounts: ['voting', 'guess'].includes(game.phase)
+      voteCounts: ['voting', 'reveal', 'guess', 'guessReveal'].includes(game.phase)
         ? orderedPlayers.map((player) => ({
             id: player.id,
             name: player.name,
             count: counts.get(player.id) || 0
           }))
         : null,
+      // Shown on the guess result overlay once the impostors enter a guess.
+      guessReveal:
+        game.phase === 'guessReveal' && game.guesses.size > 0
+          ? { guess: Array.from(game.guesses.values())[0].text, crewWord: game.crewWord }
+          : null,
       players: players.map((player) => {
         const rawTargets = game.votes.get(player.id);
         return {
@@ -457,8 +481,12 @@ function createRoom(roomId) {
           name: player.name,
           clue: showClues && player.clue ? player.clue : null,
           connected: player.connected,
-          // Roles show for the host, and for everyone once voting ends.
-          role: viewerRole === 'host' || game.phase === 'guess' ? player.role : undefined,
+          // Roles show for the host, for voted-out players during the vote reveal,
+          // and for everyone once the guess phase starts.
+          role:
+            viewerRole === 'host' || game.phase === 'guess' || game.phase === 'guessReveal' || (game.phase === 'reveal' && game.votedOut.includes(player.id))
+              ? player.role
+              : undefined,
           hasVoted: hasRawVote(player.id),
           votedFor: rawTargets
             ? rawTargets.filter((targetId) => game.players.has(targetId))
@@ -487,7 +515,7 @@ function createRoom(roomId) {
       view.clueTurn = turn ? { id: turn.id, name: turn.name } : null;
     }
 
-    if (game.phase === 'guess') {
+    if (game.phase === 'guess' || game.phase === 'guessReveal') {
       const survivors = getPresentSurvivors();
       view.guessProgress = {
         submitted: survivors.filter((player) => game.guesses.has(player.id)).length,
@@ -510,7 +538,7 @@ function createRoom(roomId) {
   function playerView(id) {
     const player = game.players.get(id);
     const view = baseView('player');
-    const inRound = ['clue', 'discussion', 'voting', 'guess'].includes(game.phase);
+    const inRound = ['clue', 'discussion', 'voting', 'reveal', 'guess', 'guessReveal'].includes(game.phase);
     const isOut = game.votedOut.includes(id);
 
     // Players never learn their role or anyone else's from the server.
@@ -541,7 +569,7 @@ function createRoom(roomId) {
       view.clueTurn = turn ? { id: turn.id, name: turn.name } : null;
     }
 
-    if (game.phase === 'guess') {
+    if (game.phase === 'guess' || game.phase === 'guessReveal') {
       const survivors = getPresentSurvivors();
       view.guessProgress = {
         submitted: survivors.filter((impostor) => game.guesses.has(impostor.id)).length,
@@ -566,7 +594,7 @@ function createRoom(roomId) {
       view.clueTurn = turn ? { id: turn.id, name: turn.name } : null;
     }
 
-    if (game.phase === 'guess') {
+    if (game.phase === 'guess' || game.phase === 'guessReveal') {
       const survivors = getPresentSurvivors();
       view.guessProgress = {
         submitted: survivors.filter((player) => game.guesses.has(player.id)).length,
@@ -714,6 +742,64 @@ function createRoom(roomId) {
     else broadcast();
   }
 
+  function startGuessPhase() {
+    clearGuessTimer();
+    game.phase = 'guess';
+    game.guesses.clear();
+    game.deadline = Date.now() + game.guessSec * 1000;
+    const expectedDeadline = game.deadline;
+
+    guessTimer = setTimeout(() => {
+      if (game.phase !== 'guess' || game.deadline !== expectedDeadline) return;
+      guessTimer = null;
+      finishGame('crew', 'guess_timeout');
+    }, game.guessSec * 1000);
+
+    broadcast();
+  }
+
+  // Show the guess result overlay first. When it finishes, the game moves on to
+  // the results screen.
+  function startGuessReveal(outcome, reason) {
+    clearAllTimers();
+    game.phase = 'guessReveal';
+    game.deadline = null;
+    const revealMs = GUESS_REVEAL_MS_PER_STEP * GUESS_REVEAL_STEPS + REVEAL_BUFFER_MS;
+
+    revealTimer = setTimeout(() => {
+      revealTimer = null;
+      if (game.phase !== 'guessReveal') return;
+      finishGame(outcome, reason);
+    }, revealMs);
+
+    broadcast();
+  }
+
+  // Show the vote result overlay first. When it finishes, the game moves on to
+  // the guess phase or to the results screen.
+  function startVoteReveal(next) {
+    clearAllTimers();
+    game.phase = 'reveal';
+    game.deadline = null;
+    game.pendingResult = next;
+    const revealMs = REVEAL_MS_PER_PLAYER * Math.max(1, game.votedOut.length) + REVEAL_BUFFER_MS;
+
+    revealTimer = setTimeout(() => {
+      revealTimer = null;
+      if (game.phase !== 'reveal') return;
+      const pending = game.pendingResult;
+      game.pendingResult = null;
+      if (!pending) return;
+      if (pending.type === 'guess') {
+        startGuessPhase();
+        return;
+      }
+      finishGame(pending.outcome, pending.reason);
+    }, revealMs);
+
+    broadcast();
+  }
+
   function resolveVotes() {
     if (game.phase !== 'voting') return;
     clearVoteTimer();
@@ -735,32 +821,26 @@ function createRoom(roomId) {
     // When every impostor is out, the crew wins. The one exception is a solo
     // impostor: they still get one guess at the crew word to steal the win.
     const allImpostorsOut = impostors.length > 0 && impostorsOut.length === impostors.length;
+    let next;
     if (allImpostorsOut && impostors.length > 1) {
-      finishGame('crew', 'all_impostors_out');
+      next = { type: 'end', outcome: 'crew', reason: 'all_impostors_out' };
+    } else if (impostorsOut.length > 0) {
+      // If at least one impostor was voted out, the impostors get one guess at
+      // the crew word after the vote result overlay finishes.
+      next = { type: 'guess' };
+    } else {
+      // No impostor was voted out, so the impostors win.
+      next = { type: 'end', outcome: 'impostors', reason: 'no_impostor_out' };
+    }
+
+    // Nobody to show in the overlay: move on right away.
+    if (game.votedOut.length === 0) {
+      if (next.type === 'guess') startGuessPhase();
+      else finishGame(next.outcome, next.reason);
       return;
     }
 
-    // If at least one impostor was voted out, the impostors get one guess at the
-    // crew word. Any impostor can submit it before the guess timer ends.
-    if (impostorsOut.length > 0) {
-      clearGuessTimer();
-      game.phase = 'guess';
-      game.guesses.clear();
-      game.deadline = Date.now() + game.guessSec * 1000;
-      const expectedDeadline = game.deadline;
-
-      guessTimer = setTimeout(() => {
-        if (game.phase !== 'guess' || game.deadline !== expectedDeadline) return;
-        guessTimer = null;
-        finishGame('crew', 'guess_timeout');
-      }, game.guessSec * 1000);
-
-      broadcast();
-      return;
-    }
-
-    // No impostor was voted out, so the impostors win right away.
-    finishGame('impostors', 'no_impostor_out');
+    startVoteReveal(next);
   }
 
   function advanceVotes() {
@@ -1220,7 +1300,7 @@ function createRoom(roomId) {
     const correct = normalizeWord(guess) === normalizeWord(game.crewWord);
     game.guesses.set(guesserId, { text: guess, correct });
     reply(ack, true);
-    finishGame(correct ? 'impostors' : 'crew', correct ? 'guessed_word' : 'wrong_guess');
+    startGuessReveal(correct ? 'impostors' : 'crew', correct ? 'guessed_word' : 'wrong_guess');
   }
 
   function backToLobby(socket, payload, ack) {
