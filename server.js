@@ -25,39 +25,9 @@ const GUESS_REVEAL_STEPS = 3;
 const MAX_WORD = 32;
 const MAX_CLUE = 24;
 const MAX_GUESS = 40;
-// A room closes when nothing happens in it for 20 minutes.
-const INACTIVE_TIMEOUT_MS = 20 * 60 * 1000;
+// A room closes when nothing happens in it for 30 minutes.
+const INACTIVE_TIMEOUT_MS = 30 * 60 * 1000;
 const INACTIVE_CHECK_MS = 30 * 1000;
-
-const WORD_PAIRS = Object.freeze([
-  { id: 'coffee-tea', crew: 'Coffee', impostor: 'Tea' },
-  { id: 'pizza-burger', crew: 'Pizza', impostor: 'Burger' },
-  { id: 'cat-dog', crew: 'Cat', impostor: 'Dog' },
-  { id: 'ocean-lake', crew: 'Ocean', impostor: 'Lake' },
-  { id: 'moon-sun', crew: 'Moon', impostor: 'Sun' },
-  { id: 'snow-rain', crew: 'Snow', impostor: 'Rain' },
-  { id: 'train-bus', crew: 'Train', impostor: 'Bus' },
-  { id: 'piano-guitar', crew: 'Piano', impostor: 'Guitar' },
-  { id: 'doctor-nurse', crew: 'Doctor', impostor: 'Nurse' },
-  { id: 'beach-desert', crew: 'Beach', impostor: 'Desert' },
-  { id: 'apple-orange', crew: 'Apple', impostor: 'Orange' },
-  { id: 'phone-tablet', crew: 'Phone', impostor: 'Tablet' },
-  { id: 'sword-knife', crew: 'Sword', impostor: 'Knife' },
-  { id: 'castle-palace', crew: 'Castle', impostor: 'Palace' },
-  { id: 'lion-tiger', crew: 'Lion', impostor: 'Tiger' },
-  { id: 'spider-ant', crew: 'Spider', impostor: 'Ant' },
-  { id: 'volcano-mountain', crew: 'Volcano', impostor: 'Mountain' },
-  { id: 'soda-juice', crew: 'Soda', impostor: 'Juice' },
-  { id: 'pencil-pen', crew: 'Pencil', impostor: 'Pen' },
-  { id: 'hotel-motel', crew: 'Hotel', impostor: 'Motel' },
-  { id: 'ghost-zombie', crew: 'Ghost', impostor: 'Zombie' },
-  { id: 'birthday-wedding', crew: 'Birthday', impostor: 'Wedding' },
-  { id: 'library-bookstore', crew: 'Library', impostor: 'Bookstore' },
-  { id: 'airplane-helicopter', crew: 'Airplane', impostor: 'Helicopter' },
-  { id: 'winter-autumn', crew: 'Winter', impostor: 'Autumn' },
-  { id: 'teacher-coach', crew: 'Teacher', impostor: 'Coach' },
-  { id: 'planet-star', crew: 'Planet', impostor: 'Star' }
-]);
 
 const app = express();
 app.disable('x-powered-by');
@@ -505,10 +475,6 @@ function createRoom(roomId) {
   function hostView() {
     const view = baseView('host');
     view.you = { role: 'host', id: game.hostId, name: game.hostName };
-
-    if (game.phase === 'setup') {
-      view.wordPairs = WORD_PAIRS;
-    }
 
     if (game.phase === 'clue') {
       const turn = nextCluePlayer();
