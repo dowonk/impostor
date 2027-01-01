@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef0f2">
+  <meta name="description" content="Impostor party game.">
+  <title>Impostor</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Landing: choose player or host -->
+  <div id="landing" class="screen landing">
+    <header class="landing-header">
+      <div class="brand" aria-label="Impostor">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#ffc857"/>
+          <g fill="#101627">
+            <path d="M14.8 5.2h10.4l1.6 5.4H13.2Z"/>
+            <rect x="10.6" y="9.4" width="18.8" height="2" rx="1"/>
+            <circle cx="20" cy="14.6" r="4.4"/>
+            <path d="M20 20.6 16.4 19.2c-2.3.5-3.7 2-4 4.3L10.8 34.5h18.4l-1.6-11c-.3-2.3-1.7-3.8-4-4.3Z"/>
+          </g>
+          <path d="M20 20.6 17.9 34.5h4.2Z" fill="#ffc857"/>
+        </svg>
+        <span class="brand-text">IMPOSTOR</span>
+      </div>
+    </header>
+
+    <main class="landing-main">
+      <section class="join-area" aria-label="Join the lobby">
+        <div class="join-head">
+          <p class="eyebrow">Join Lobby</p>
+        </div>
+
+        <div class="join-cards">
+          <form id="playerForm" class="join-card" novalidate>
+            <div class="join-card-top">
+              <span class="join-icon join-icon-crew" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              </span>
+              <div>
+                <p class="kicker">Player</p>
+              </div>
+            </div>
+            <p class="join-desc">Get a secret word, give a clue, and hunt for the fakes.</p>
+            <label for="playerName">Your name</label>
+            <div class="name-row">
+              <input id="playerName" name="playerName" type="text" maxlength="20" autocomplete="off" spellcheck="false" enterkeyhint="go">
+              <button id="playerSubmit" type="submit" class="btn btn-crew">Join lobby <span aria-hidden="true">→</span></button>
+            </div>
+            <p id="playerLock" class="lock-note" hidden></p>
+            <p id="playerError" class="form-error" role="alert"></p>
+          </form>
+
+          <form id="spectatorForm" class="join-card spectator-card" novalidate>
+            <div class="join-card-top">
+              <span class="join-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+              </span>
+              <div>
+                <p class="kicker">Spectator</p>
+              </div>
+            </div>
+            <p class="join-desc">Watch a round in progress. No word, clue, or vote.</p>
+            <div class="name-row">
+              <button id="spectatorSubmit" type="submit" class="btn btn-outline">Watch as spectator <span aria-hidden="true">→</span></button>
+            </div>
+            <p id="spectatorLock" class="lock-note" hidden></p>
+            <p id="spectatorError" class="form-error" role="alert"></p>
+          </form>
+        </div>
+
+        <p class="landing-footnote">3+ players to start</p>
+      </section>
+
+      <section class="panel lobby-players-panel" aria-live="polite">
+        <p class="eyebrow">Lobby</p>
+        <h2>Players in the lobby</h2>
+        <div id="lobbyPlayersList"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Joined app: lobby, setup, round, results -->
+  <div id="app" class="screen app" hidden>
+    <header id="appHeader" class="app-header"></header>
+    <main id="appMain" class="app-main"></main>
+    <div id="hostBar" class="host-bar" hidden></div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js" defer></script>
+</body>
+</html>
