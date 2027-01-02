@@ -722,9 +722,9 @@
             ${sourceMarkup}
           </div>
 
-          ${renderSetupSplitBox()}
-
           <div class="timer-row">
+            ${renderSetupSplitBox()}
+
             <div class="timer-section">
               <div class="timer-head">
                 <p class="kicker">Discussion timer</p>
