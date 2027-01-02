@@ -132,6 +132,9 @@ function createRoom(roomId) {
     deadline: null,
     clueOrder: [],
     votes: new Map(),
+    // Discussion question marks, keyed by the marked player's id. Each value is
+    // the set of players who clicked that player, in click order.
+    questionMarks: new Map(),
     // Order in which vote counts changed, used to break ties by who reached the top first.
     voteLog: [],
     voteSeq: 0,
@@ -266,6 +269,7 @@ function createRoom(roomId) {
     game.deadline = null;
     game.clueOrder = [];
     game.votes.clear();
+    game.questionMarks.clear();
     game.voteLog = [];
     game.voteSeq = 0;
     game.votedOut = [];
@@ -404,12 +408,22 @@ function createRoom(roomId) {
     };
   }
 
-  function baseView(viewerRole) {
+  function questionMarksFor(targetId, viewerId) {
+    if (game.phase !== 'discussion') return [];
+    const markerIds = game.questionMarks.get(targetId);
+    if (!markerIds) return [];
+    return Array.from(markerIds)
+      .filter((markerId) => game.players.has(markerId))
+      .map((markerId) => ({ mine: Boolean(viewerId) && markerId === viewerId }));
+  }
+
+  function baseView(viewerRole, viewerId = null) {
     const players = Array.from(game.players.values());
     const count = players.length;
     const hasRoles = count >= MIN_PLAYERS;
     const showClues = ['clue', 'discussion', 'voting', 'reveal', 'guess', 'guessReveal', 'results'].includes(game.phase);
     const counts = voteTally();
+    const firstGuess = game.guesses.size > 0 ? Array.from(game.guesses.values())[0] : null;
     const orderedPlayers = ['voting', 'reveal', 'guess', 'guessReveal'].includes(game.phase)
       ? players.slice().sort(compareByVotes(counts))
       : players;
@@ -441,8 +455,16 @@ function createRoom(roomId) {
         : null,
       // Shown on the guess result overlay once the impostors enter a guess.
       guessReveal:
-        game.phase === 'guessReveal' && game.guesses.size > 0
-          ? { guess: Array.from(game.guesses.values())[0].text, crewWord: game.crewWord }
+        game.phase === 'guessReveal' && firstGuess
+          ? { guess: firstGuess.text, crewWord: game.crewWord, correct: firstGuess.correct }
+          : null,
+      // Only the roles of voted-out players during the vote reveal.
+      votedOutRoles:
+        game.phase === 'reveal'
+          ? game.votedOut
+              .map((id) => game.players.get(id))
+              .filter(Boolean)
+              .map((player) => ({ id: player.id, role: player.role }))
           : null,
       players: players.map((player) => {
         const rawTargets = game.votes.get(player.id);
@@ -451,17 +473,17 @@ function createRoom(roomId) {
           name: player.name,
           clue: showClues && player.clue ? player.clue : null,
           connected: player.connected,
-          // Roles show for the host, for voted-out players during the vote reveal,
-          // and for everyone once the guess phase starts.
+          // Player list roles show for the host and for everyone once the guess phase starts.
           role:
-            viewerRole === 'host' || game.phase === 'guess' || game.phase === 'guessReveal' || (game.phase === 'reveal' && game.votedOut.includes(player.id))
+            viewerRole === 'host' || game.phase === 'guess' || game.phase === 'guessReveal'
               ? player.role
               : undefined,
           hasVoted: hasRawVote(player.id),
           votedFor: rawTargets
             ? rawTargets.filter((targetId) => game.players.has(targetId))
             : null,
-          isVotedOut: game.votedOut.includes(player.id)
+          isVotedOut: game.votedOut.includes(player.id),
+          questionMarks: questionMarksFor(player.id, viewerId)
         };
       }),
       spectators: connectedSpectators().map((spectator) => ({ id: spectator.id, name: spectator.name }))
@@ -503,7 +525,7 @@ function createRoom(roomId) {
 
   function playerView(id) {
     const player = game.players.get(id);
-    const view = baseView('player');
+    const view = baseView('player', id);
     const inRound = ['clue', 'discussion', 'voting', 'reveal', 'guess', 'guessReveal'].includes(game.phase);
     const isOut = game.votedOut.includes(id);
 
@@ -680,6 +702,7 @@ function createRoom(roomId) {
   function startVoting() {
     clearDiscussionTimer();
     clearVoteTimer();
+    game.questionMarks.clear();
     game.phase = 'voting';
     game.deadline = Date.now() + game.voteSec * 1000;
     const expectedDeadline = game.deadline;
@@ -867,6 +890,17 @@ function createRoom(roomId) {
       for (const [voterId, targets] of game.votes.entries()) {
         if (targets.includes(oldId)) {
           game.votes.set(voterId, targets.map((targetId) => (targetId === oldId ? socket.id : targetId)));
+        }
+      }
+      for (const markerIds of game.questionMarks.values()) {
+        if (markerIds.delete(oldId)) markerIds.add(socket.id);
+      }
+      if (game.questionMarks.has(oldId)) {
+        const moved = game.questionMarks.get(oldId);
+        game.questionMarks.delete(oldId);
+        if (moved.size > 0) {
+          if (!game.questionMarks.has(socket.id)) game.questionMarks.set(socket.id, new Set());
+          for (const markerId of moved) game.questionMarks.get(socket.id).add(markerId);
         }
       }
       if (game.guesses.has(oldId)) {
@@ -1138,6 +1172,7 @@ function createRoom(roomId) {
     game.guessSec = guessSec;
     game.deadline = null;
     game.votes.clear();
+    game.questionMarks.clear();
     game.voteLog = [];
     game.voteSeq = 0;
     game.votedOut = [];
@@ -1223,6 +1258,35 @@ function createRoom(roomId) {
     else game.votes.set(socket.id, targets);
     reply(ack, true);
     advanceVotes();
+  }
+
+  function playerQuestionMark(socket, payload, ack) {
+    if (game.phase !== 'discussion') {
+      return reply(ack, false, 'Sus icons are only available during discussion.');
+    }
+    const player = game.players.get(socket.id);
+    if (!player) return reply(ack, false, 'Only players can mark other players.');
+
+    const targetId = payload && payload.targetId;
+    if (typeof targetId !== 'string' || !game.players.has(targetId)) {
+      return reply(ack, false, 'That player is not in this round.');
+    }
+    if (targetId === socket.id) return reply(ack, false, 'You cannot mark yourself.');
+
+    let markerIds = game.questionMarks.get(targetId);
+    if (markerIds && markerIds.has(socket.id)) {
+      markerIds.delete(socket.id);
+      if (markerIds.size === 0) game.questionMarks.delete(targetId);
+    } else {
+      if (!markerIds) {
+        markerIds = new Set();
+        game.questionMarks.set(targetId, markerIds);
+      }
+      markerIds.add(socket.id);
+    }
+
+    reply(ack, true);
+    broadcast();
   }
 
   function endTimer(socket, payload, ack) {
@@ -1319,6 +1383,12 @@ function createRoom(roomId) {
     // During a running round, keep the seat so they can rejoin with the same name.
     game.players.get(socket.id).connected = false;
 
+    for (const [targetId, markerIds] of game.questionMarks.entries()) {
+      markerIds.delete(socket.id);
+      if (markerIds.size === 0) game.questionMarks.delete(targetId);
+    }
+    game.questionMarks.delete(socket.id);
+
     if (game.phase === 'clue') {
       advanceClues();
     } else if (game.phase === 'voting') {
@@ -1359,6 +1429,7 @@ function createRoom(roomId) {
     playerClue,
     hostClue,
     playerVote,
+    playerQuestionMark,
     endTimer,
     endVote,
     playerGuess,
@@ -1504,6 +1575,7 @@ io.on('connection', (socket) => {
     'player:clue': (room, socket, payload, ack) => room.playerClue(socket, payload, ack),
     'host:clue': (room, socket, payload, ack) => room.hostClue(socket, payload, ack),
     'player:vote': (room, socket, payload, ack) => room.playerVote(socket, payload, ack),
+    'player:question-mark': (room, socket, payload, ack) => room.playerQuestionMark(socket, payload, ack),
     'host:end-timer': (room, socket, payload, ack) => room.endTimer(socket, payload, ack),
     'host:end-vote': (room, socket, payload, ack) => room.endVote(socket, payload, ack),
     'player:guess': (room, socket, payload, ack) => room.playerGuess(socket, payload, ack),

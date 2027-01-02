@@ -13,6 +13,7 @@
   let clockOffset = 0;
   let tickHandle = null;
   let voteOverlay = null;
+  let voteReveal = null;
 
   let hostDraft = {
     customCrew: '',
@@ -134,7 +135,7 @@
     const items = activeGames.map((room) => {
       const title = room.hostName ? `${esc(room.hostName)}'s room` : 'Open room';
       const players = `${room.playerCount} ${plural(room.playerCount, 'player', 'players')}`;
-      const status = room.started ? 'In progress · watch' : 'Lobby';
+      const status = room.started ? 'In progress' : 'Lobby';
       return `<button type="button" class="game-item" data-action="open-room" data-room="${esc(room.id)}">
         <strong class="game-title">${title}</strong>
         <span class="game-meta">${players}</span>
@@ -272,9 +273,6 @@
     }
     if (next.phase === 'clue' && previousTurnId !== nextTurnId) inputs.clue = '';
 
-    showApp();
-    render({ resetScroll: phaseChanged });
-
     const votingEnded = Boolean(previous)
       && previous.roundId === next.roundId
       && previous.phase === 'voting'
@@ -285,10 +283,17 @@
       && next.phase === 'guessReveal';
 
     if (votingEnded) {
-      startVoteOverlay(voteResultItems(next), next.roundId);
-    } else if (guessEntered) {
+      startVoteReveal(voteResultItems(next), next.roundId);
+    } else if (voteReveal && (voteReveal.roundId !== next.roundId || next.phase !== 'reveal')) {
+      clearVoteReveal();
+    }
+
+    showApp();
+    render({ resetScroll: phaseChanged });
+
+    if (guessEntered) {
       startGuessOverlay(next);
-    } else if (voteOverlay && (voteOverlay.roundId !== next.roundId || (next.phase !== 'reveal' && next.phase !== 'guess' && next.phase !== 'guessReveal' && next.phase !== 'results'))) {
+    } else if (voteOverlay && (voteOverlay.roundId !== next.roundId || next.phase !== 'guessReveal')) {
       clearVoteOverlay();
     }
   }
@@ -298,17 +303,21 @@
   function voteResultItems(state) {
     if (state.phase === 'reveal' || state.phase === 'guess') {
       const byId = new Map((state.players || []).map((player) => [player.id, player]));
+      const revealedRoles = new Map((state.votedOutRoles || []).map((entry) => [entry.id, entry.role]));
       return (state.voteCounts || [])
         .filter((entry) => {
           const player = byId.get(entry.id);
           return player && player.isVotedOut;
         })
-        .map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          count: entry.count,
-          role: byId.get(entry.id).role === 'impostor' ? 'impostor' : 'crew'
-        }));
+        .map((entry) => {
+          const role = revealedRoles.get(entry.id) || byId.get(entry.id).role;
+          return {
+            id: entry.id,
+            name: entry.name,
+            count: entry.count,
+            role: role === 'impostor' ? 'impostor' : 'crew'
+          };
+        });
     }
     if (state.phase === 'results' && state.reveal) {
       const counts = new Map((state.reveal.voteCounts || []).map((entry) => [entry.id, entry.count]));
@@ -364,31 +373,66 @@
     showVoteOverlayStep();
   }
 
+  function clearVoteReveal() {
+    if (!voteReveal) return;
+    voteReveal.timers.forEach((timer) => clearTimeout(timer));
+    voteReveal = null;
+  }
+
+  function updateVoteRevealPanel() {
+    if (!voteReveal || !appMain) return;
+    const panel = appMain.querySelector('[data-vote-reveal-panel]');
+    const textEl = panel && panel.querySelector('[data-vote-reveal-text]');
+    if (!textEl) return;
+    const step = voteReveal.steps[voteReveal.index];
+    if (step.html) textEl.innerHTML = step.html;
+    else textEl.textContent = step.text;
+    textEl.classList.remove('is-entering');
+    void textEl.offsetWidth;
+    textEl.classList.add('is-entering');
+  }
+
+  function scheduleVoteRevealStep() {
+    if (!voteReveal) return;
+    voteReveal.timers.push(setTimeout(() => {
+      if (!voteReveal) return;
+      if (voteReveal.index + 1 >= voteReveal.steps.length) return;
+      voteReveal.index += 1;
+      scheduleVoteRevealStep();
+      updateVoteRevealPanel();
+    }, 3000));
+  }
+
   // Each voted-out player gets two steps: the vote count, then the role.
-  function startVoteOverlay(items, roundId) {
+  function startVoteReveal(items, roundId) {
+    clearVoteReveal();
     if (!items || !items.length) return;
     const steps = [];
     items.forEach((item) => {
       steps.push({
-        className: 'overlay-votes',
         text: `${item.name} was voted out with ${item.count} ${plural(item.count, 'vote', 'votes')}`
       });
-      steps.push(item.role === 'impostor'
-        ? { className: 'overlay-impostor', text: `${item.name} was Impostor!` }
-        : { className: 'overlay-crew', text: `${item.name} was Crew!` });
+      const roleLabel = item.role === 'impostor' ? 'Impostor' : 'Crew';
+      steps.push({
+        html: `${esc(item.name)} was <span class="role-tag vote-reveal-role role-${item.role}">${roleLabel}</span>`
+      });
     });
-    startOverlay(steps, roundId, '.roster-panel, .result-roster');
+    voteReveal = { steps, index: 0, roundId, timers: [] };
+    scheduleVoteRevealStep();
   }
 
-  // Guess result: the guess, the question, then the correct word. All red.
+  // Guess result: the guess, the question, then the correct word with a result icon.
   function startGuessOverlay(state) {
     const data = state.guessReveal;
     if (!data) return;
+    const icon = data.correct
+      ? '<svg class="guess-result-icon is-correct" viewBox="0 0 24 24" role="img" aria-label="Correct"><path d="M5 12.5l4.5 4.5L19 7"/></svg>'
+      : '<svg class="guess-result-icon is-wrong" viewBox="0 0 24 24" role="img" aria-label="Wrong"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     startOverlay([
       { className: 'overlay-impostor', text: `Impostors guessed ${data.guess}` },
       { className: 'overlay-impostor', text: 'The correct answer was...' },
-      { className: 'overlay-impostor', text: data.crewWord }
-    ], state.roundId, '.guess-panel');
+      { className: 'overlay-impostor', html: `<span class="guess-result"><span class="guess-result-word">${esc(data.crewWord)}</span>${icon}</span>` }
+    ], state.roundId, '[data-guess-reveal-anchor]');
   }
 
   function showVoteOverlayStep() {
@@ -397,13 +441,17 @@
     const step = steps[index];
     const textEl = el.querySelector('[data-vote-overlay-text]');
 
-    el.classList.remove('overlay-votes', 'overlay-crew', 'overlay-impostor');
+    el.classList.remove('overlay-votes', 'overlay-role', 'overlay-impostor');
     el.classList.add(step.className);
-    textEl.textContent = step.text;
+    if (step.html) textEl.innerHTML = step.html;
+    else textEl.textContent = step.text;
 
     textEl.classList.remove('is-entering');
     void textEl.offsetWidth;
     textEl.classList.add('is-entering');
+
+    // Keep the final step visible until the next screen replaces it.
+    if (voteOverlay.index + 1 >= voteOverlay.steps.length) return;
 
     const delay = 3000;
     voteOverlay.timers.push(setTimeout(() => {
@@ -411,8 +459,6 @@
       if (voteOverlay.index + 1 < voteOverlay.steps.length) {
         voteOverlay.index += 1;
         showVoteOverlayStep();
-      } else {
-        clearVoteOverlay();
       }
     }, delay));
   }
@@ -668,7 +714,7 @@
         <form id="setupForm" class="panel setup-main" novalidate>
           <div class="setup-head">
             <div>
-              <p class="kicker">Round Setup</p>
+              <p class="kicker">Setup</p>
             </div>
           </div>
 
@@ -767,7 +813,7 @@
         actionMarkup = isHost ? renderHostGuessAction() : renderGuessAction();
         break;
       case 'guessReveal':
-        actionMarkup = renderGuessRevealAction();
+        actionMarkup = '<div class="guess-reveal-anchor" data-guess-reveal-anchor></div>';
         break;
       default:
         actionMarkup = '';
@@ -842,11 +888,7 @@
           ${renderGuessProgressPanel()}
         </section>`;
     } else if (view.phase === 'guessReveal') {
-      actionMarkup = `
-        <section class="panel action-panel guess-panel">
-          <p class="kicker">Spectating · impostor guess</p>
-          <h3>Checking the guess…</h3>
-        </section>`;
+      actionMarkup = '<div class="guess-reveal-anchor" data-guess-reveal-anchor></div>';
     }
 
     return `
@@ -896,6 +938,7 @@
       (view.voteCounts || []).filter((entry) => entry.count > 0).slice(0, suspectsOut).map((entry) => entry.id)
     );
     const panelPlayers = view.players;
+    const canMark = view.phase === 'discussion' && view.you.role === 'player';
     const isVoter = view.phase === 'voting' && view.you.role === 'player';
     const me = isVoter ? selfPlayer() : null;
     const picks = new Set((me && me.votedFor) || []);
@@ -914,7 +957,19 @@
       const isTurn = view.phase === 'clue' && view.clueTurn && player.id === view.clueTurn.id;
       const canVote = isVoter && !isYou;
       const isPicked = canVote && picks.has(player.id);
+      const canMarkPlayer = canMark && !isYou;
+      const questionMarks = Array.isArray(player.questionMarks) ? player.questionMarks : [];
+      const hasQuestionMark = questionMarks.length > 0;
+      const hasMyQuestionMark = questionMarks.some((mark) => mark.mine);
       const voteRowAttrs = canVote ? ` data-vote data-id="${esc(player.id)}"` : '';
+      const markRowAttrs = canMarkPlayer
+        ? ` id="question-mark-${esc(player.id)}" data-question-mark data-id="${esc(player.id)}" role="button" tabindex="0" aria-pressed="${hasMyQuestionMark}" aria-label="${hasMyQuestionMark ? 'Remove your sus icon from' : 'Put a sus icon on'} ${esc(player.name)}"`
+        : '';
+      const susMarkup = questionMarks
+        .slice()
+        .sort((a, b) => Number(a.mine) - Number(b.mine))
+        .map((mark) => `<span class="sus-icon ${mark.mine ? 'is-mine' : ''}" role="img" aria-label="${mark.mine ? 'Your sus icon' : 'Sus icon'}">sus</span>`)
+        .join('');
       let clueMarkup;
       if (player.clue) clueMarkup = `<span class="clue-chip">${esc(player.clue)}</span>`;
       else if (isTurn) clueMarkup = '<span class="clue-pending">Entering clue...</span>';
@@ -927,7 +982,7 @@
         : '';
 
       return `
-        <div class="roster-row roster-row-game ${isYou ? 'is-you' : ''} ${player.isVotedOut ? 'is-out' : ''} ${isTurn ? 'is-turn' : ''} ${player.role ? `role-row-${player.role}` : ''} ${canVote ? 'is-votable' : ''} ${isPicked ? 'is-picked' : ''}"${voteRowAttrs}>
+        <div class="roster-row roster-row-game ${isYou ? 'is-you' : ''} ${player.isVotedOut ? 'is-out' : ''} ${isTurn ? 'is-turn' : ''} ${player.role ? `role-row-${player.role}` : ''} ${canVote ? 'is-votable' : ''} ${isPicked ? 'is-picked' : ''} ${canMarkPlayer ? 'is-markable' : ''} ${hasQuestionMark ? 'is-marked' : ''}"${voteRowAttrs}${markRowAttrs}>
           <div class="roster-tags">
             ${player.role ? `<span class="role-tag role-${player.role}">${player.role === 'crew' ? 'CREW' : 'IMPOSTOR'}</span>` : ''}
           </div>
@@ -942,6 +997,7 @@
             </div>
           </div>
           ${votersMarkup}
+          ${view.phase === 'discussion' ? `<div class="roster-sus-icons">${susMarkup}</div>` : ''}
         </div>`;
     }).join('');
 
@@ -1026,10 +1082,11 @@
   }
 
   function renderRevealAction() {
+    const step = voteReveal && voteReveal.steps[voteReveal.index];
+    const text = step ? (step.html || esc(step.text)) : 'Revealing the vote result…';
     return `
-      <section class="panel action-panel">
-        <p class="kicker">Voting ended</p>
-        <h3>Revealing the vote result…</h3>
+      <section class="panel action-panel vote-reveal-panel" data-vote-reveal-panel aria-live="polite">
+        <p class="vote-reveal-text${step ? ' is-entering' : ''}" data-vote-reveal-text>${text}</p>
       </section>`;
   }
 
@@ -1077,14 +1134,6 @@
       </section>`;
   }
 
-  function renderGuessRevealAction() {
-    return `
-      <section class="panel action-panel guess-panel">
-        <p class="kicker">Guess submitted</p>
-        <h3>Checking the guess…</h3>
-      </section>`;
-  }
-
   function renderGuessAction() {
     const player = view.you;
     const progress = view.guessProgress || { submitted: 0, needed: 0 };
@@ -1095,7 +1144,6 @@
         return `
           <section class="panel action-panel guess-panel">
             <p class="kicker">Guess locked</p>
-            <h3>Checking your guess…</h3>
             ${progressMarkup}
           </section>`;
       }
@@ -1320,6 +1368,14 @@
     emitAck('player:vote', { targetIds: targets }, () => {});
   }
 
+  function toggleQuestionMark(targetId) {
+    if (!view || view.phase !== 'discussion' || view.you.role !== 'player') return;
+    if (targetId === view.you.id) return;
+    emitAck('player:question-mark', { targetId }, (response) => {
+      if (!response.ok) showToast(response.error || 'Could not change that sus icon.');
+    });
+  }
+
   function submitGuess() {
     const raw = inputs.guess.trim();
     if (!raw) {
@@ -1383,6 +1439,11 @@
 
   function handleAppClick(event) {
     if (!view) return;
+    const markRow = event.target.closest('[data-question-mark]');
+    if (markRow) {
+      toggleQuestionMark(markRow.dataset.id);
+      return;
+    }
     const voteRow = event.target.closest('[data-vote]');
     if (voteRow) {
       toggleVote(voteRow.dataset.id);
@@ -1495,7 +1556,7 @@
       }
 
       if (action === 'back-lobby') {
-        if (!window.confirm('Go back to the lobby?\n\nThis ends the current round for everyone. Players keep their seats.')) return;
+        if (!window.confirm('Go back to the lobby?')) return;
         emitAck('host:lobby', {}, (response) => {
           if (!response.ok) showToast(response.error || 'Could not return to the lobby.');
         });
@@ -1564,8 +1625,17 @@
     }
   }
 
+  function handleAppKeydown(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const target = event.target.closest && event.target.closest('[data-question-mark]');
+    if (!target) return;
+    event.preventDefault();
+    toggleQuestionMark(target.dataset.id);
+  }
+
   function bindApp() {
     appEl.addEventListener('click', handleAppClick);
+    appEl.addEventListener('keydown', handleAppKeydown);
     appEl.addEventListener('input', handleAppInput);
     appEl.addEventListener('submit', handleAppSubmit);
   }
