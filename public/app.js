@@ -1,28 +1,10 @@
 (() => {
   'use strict';
 
-  const LOGO = `
-    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
-      <rect width="40" height="40" rx="12" fill="#ffc857"/>
-      <g fill="#101627">
-        <path d="M11.5 15 L13 6.5 C13.2 5.2 14.2 4.5 15.5 4.5 H24.5 C25.8 4.5 26.8 5.2 27 6.5 L28.5 15 Z"/>
-        <rect x="4" y="14.5" width="32" height="4.5" rx="2.25"/>
-        <rect x="3.5" y="22.8" width="4.5" height="2.2" rx="1.1"/>
-        <rect x="32" y="22.8" width="4.5" height="2.2" rx="1.1"/>
-        <rect x="7.5" y="21.5" width="11" height="7.5" rx="3.75"/>
-        <rect x="21.5" y="21.5" width="11" height="7.5" rx="3.75"/>
-        <rect x="17.2" y="22.8" width="5.6" height="2.2" rx="1.1"/>
-        <path d="M9 37 C10.5 33.5 13.5 31.5 17.5 31.5 H22.5 C26.5 31.5 29.5 33.5 31 37 Z"/>
-      </g>
-      <path d="M12.7 11.6 H27.3" stroke="#ffc857" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-      <path d="M10.3 26.2l2.8-2.8M24.3 26.2l2.8-2.8" stroke="#ffc857" stroke-width="1.4" stroke-linecap="round" fill="none"/>
-    </svg>`;
-
   const ICON = {
     crown: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l1.1-10.5-6.1 3.8L12 4.5 8 11.3 1.9 7.5 3 18Z"/><path d="M5 21h14"/></svg>',
     door: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg>',
-    arrow: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>',
-    eye: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>'
+    arrow: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>'
   };
 
   let socket = null;
@@ -545,7 +527,6 @@
     return `
       <div class="app-header-inner">
         <div class="brand brand-small" aria-label="Impostor">
-          ${LOGO}
           <span class="brand-text">IMPOSTOR</span>
         </div>
       </div>`;
@@ -575,12 +556,6 @@
     return `
       <div class="page-grid waiting-layout">
         <section class="panel waiting-panel">
-          <div class="orbit" aria-hidden="true">
-            <div class="orbit-core">${ICON.eye}</div>
-            <span class="orbit-dot d1"></span>
-            <span class="orbit-dot d2"></span>
-            <span class="orbit-dot d3"></span>
-          </div>
           <p class="kicker">Setup</p>
           <h2>Waiting for a host.</h2>
           <button type="button" class="btn btn-primary btn-lobby-width spaced-top" data-action="become-host">${ICON.crown} Join Host</button>
@@ -628,7 +603,7 @@
           <div class="roster-head"><p class="kicker">Players</p><span class="count-badge">${view.playerCount}</span></div>
         </div>
         <div class="roster-list">${rows}</div>
-        <p class="spectator-line">Spectators: ${names || 'none'}</p>
+        <p class="spectator-line">Spectators: ${names || '-----'}</p>
         ${buttons.length ? `<div class="roster-actions">${buttons.join('')}</div>` : ''}
       </section>`;
   }
@@ -642,12 +617,6 @@
     return `
       <div class="page-grid waiting-layout">
         <section class="panel waiting-panel">
-          <div class="orbit" aria-hidden="true">
-            <div class="orbit-core">${ICON.eye}</div>
-            <span class="orbit-dot d1"></span>
-            <span class="orbit-dot d2"></span>
-            <span class="orbit-dot d3"></span>
-          </div>
           <p class="kicker">Host</p>
           <h2 class="name-heading"><svg class="crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l1.1-10.5-6.1 3.8L12 4.5 8 11.3 1.9 7.5 3 18Z"/><path d="M5 21h14"/></svg><strong>${esc(view.hostName)}</strong></h2>
         </section>
@@ -679,7 +648,7 @@
       ? formatTime(Math.min(Math.round(guessValue), 300))
       : '--:--';
     const guessSliderValue = Number.isFinite(guessValue)
-      ? Math.min(300, Math.max(30, Math.round(guessValue)))
+      ? Math.min(300, Math.max(60, Math.round(guessValue)))
       : 60;
 
     const sourceMarkup = `<div class="custom-words">
@@ -713,30 +682,33 @@
             <div class="timer-section">
               <div class="timer-head">
                 <p class="kicker">Discussion timer</p>
-                <div class="timer-preview" id="timerPreview">${timerPreview}</div>
               </div>
-              <div class="timer-slider">
-                <input id="timerSlider" type="range" min="180" max="1200" step="30" value="${timerSliderValue}" aria-label="Discussion timer in seconds">
+              <div class="stepper" role="group" aria-label="Discussion timer">
+                <button type="button" class="stepper-btn" data-step="timerSec" data-delta="-60" aria-label="Less discussion time"${timerSliderValue <= 180 ? ' disabled' : ''}>&minus;</button>
+                <div class="stepper-value" id="timerPreview">${timerPreview}</div>
+                <button type="button" class="stepper-btn" data-step="timerSec" data-delta="60" aria-label="More discussion time"${timerSliderValue >= 1200 ? ' disabled' : ''}>+</button>
               </div>
             </div>
 
             <div class="timer-section">
               <div class="timer-head">
                 <p class="kicker">Vote Timer</p>
-                <div class="timer-preview" id="votePreview">${votePreview}</div>
               </div>
-              <div class="timer-slider">
-                <input id="voteSlider" type="range" min="60" max="300" step="30" value="${voteSliderValue}" aria-label="Vote Timer in seconds">
+              <div class="stepper" role="group" aria-label="Vote timer">
+                <button type="button" class="stepper-btn" data-step="voteSec" data-delta="-60" aria-label="Less voting time"${voteSliderValue <= 60 ? ' disabled' : ''}>&minus;</button>
+                <div class="stepper-value" id="votePreview">${votePreview}</div>
+                <button type="button" class="stepper-btn" data-step="voteSec" data-delta="60" aria-label="More voting time"${voteSliderValue >= 300 ? ' disabled' : ''}>+</button>
               </div>
             </div>
 
             <div class="timer-section">
               <div class="timer-head">
                 <p class="kicker">Guess timer</p>
-                <div class="timer-preview" id="guessPreview">${guessPreview}</div>
               </div>
-              <div class="timer-slider">
-                <input id="guessSlider" type="range" min="30" max="300" step="30" value="${guessSliderValue}" aria-label="Guess timer in seconds">
+              <div class="stepper" role="group" aria-label="Guess timer">
+                <button type="button" class="stepper-btn" data-step="guessSec" data-delta="-60" aria-label="Less guessing time"${guessSliderValue <= 60 ? ' disabled' : ''}>&minus;</button>
+                <div class="stepper-value" id="guessPreview">${guessPreview}</div>
+                <button type="button" class="stepper-btn" data-step="guessSec" data-delta="60" aria-label="More guessing time"${guessSliderValue >= 300 ? ' disabled' : ''}>+</button>
               </div>
             </div>
           </div>
@@ -762,10 +734,12 @@
     return `
       <div class="timer-section impostor-setting">
         <div class="timer-head">
-          <p class="kicker" id="impostorCountLabel">${impostors} impostors</p>
+          <p class="kicker">Impostors</p>
         </div>
-        <div class="timer-slider">
-          <input id="impostorSlider" type="range" min="1" max="${maxImpostors}" step="1" value="${impostors}" aria-label="Number of impostors">
+        <div class="stepper" role="group" aria-label="Number of impostors">
+          <button type="button" class="stepper-btn" data-impostor-step="-1" aria-label="Fewer impostors"${impostors <= 1 ? ' disabled' : ''}>&minus;</button>
+          <span class="stepper-value" id="impostorValue">${impostors}</span>
+          <button type="button" class="stepper-btn" data-impostor-step="1" aria-label="More impostors"${impostors >= maxImpostors ? ' disabled' : ''}>+</button>
         </div>
       </div>`;
   }
@@ -822,12 +796,6 @@
       <div class="spectator-lobby">
         <div class="page-grid waiting-layout">
           <section class="panel waiting-panel">
-            <div class="orbit" aria-hidden="true">
-              <div class="orbit-core">${ICON.eye}</div>
-              <span class="orbit-dot d1"></span>
-              <span class="orbit-dot d2"></span>
-              <span class="orbit-dot d3"></span>
-            </div>
             <p class="kicker">${host ? 'Host' : 'Setup'}</p>
             ${host ? `<h2 class="name-heading"><svg class="crown-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18l1.1-10.5-6.1 3.8L12 4.5 8 11.3 1.9 7.5 3 18Z"/><path d="M5 21h14"/></svg><strong>${esc(host)}</strong></h2>` : `<h2>Waiting for a host.</h2>
             <button type="button" class="btn btn-primary btn-lobby-width spaced-top" data-action="become-host">${ICON.crown} Join Host</button>`}
@@ -1291,8 +1259,8 @@
     }
 
     const guessSec = Number(hostDraft.guessSec);
-    if (!Number.isInteger(guessSec) || guessSec < 30 || guessSec > 300) {
-      setSetupError('Choose a guess timer between 30 seconds and 5 minutes.');
+    if (!Number.isInteger(guessSec) || guessSec < 60 || guessSec > 300) {
+      setSetupError('Choose a guess timer between 1 and 5 minutes.');
       return;
     }
 
@@ -1370,11 +1338,64 @@
     });
   }
 
+  function stepTimer(button) {
+    const key = button.dataset.step;
+    const limits = { timerSec: [180, 1200], voteSec: [60, 300], guessSec: [60, 300] };
+    const [min, max] = limits[key] || limits.timerSec;
+    const current = Number(hostDraft[key]);
+    const base = Number.isFinite(current) ? current : min;
+    const next = Math.min(max, Math.max(min, base + (Number(button.dataset.delta) || 0)));
+
+    hostDraft[key] = next;
+    setSetupError('');
+
+    const previewId = key === 'voteSec' ? 'votePreview' : key === 'guessSec' ? 'guessPreview' : 'timerPreview';
+    const preview = document.getElementById(previewId);
+    if (preview) preview.textContent = formatTime(next);
+
+    const stepper = button.closest('.stepper');
+    if (stepper) {
+      const buttons = stepper.querySelectorAll('.stepper-btn');
+      if (buttons[0]) buttons[0].disabled = next <= min;
+      if (buttons[1]) buttons[1].disabled = next >= max;
+    }
+  }
+
+  function stepImpostors(button) {
+    const valueEl = document.getElementById('impostorValue');
+    const current = valueEl ? Number(valueEl.textContent) : 1;
+    const maxImpostors = Math.max(1, (view ? view.playerCount : 0) - 1);
+    const next = Math.min(maxImpostors, Math.max(1, current + (Number(button.dataset.impostorStep) || 0)));
+    if (next === current) return;
+
+    emitAck('host:impostors', { impostors: next }, (response) => {
+      if (!response.ok) showToast(response.error || 'Could not change the role split.');
+    });
+
+    if (valueEl) valueEl.textContent = String(next);
+    const stepper = button.closest('.stepper');
+    if (stepper) {
+      const buttons = stepper.querySelectorAll('.stepper-btn');
+      if (buttons[0]) buttons[0].disabled = next <= 1;
+      if (buttons[1]) buttons[1].disabled = next >= maxImpostors;
+    }
+  }
+
   function handleAppClick(event) {
     if (!view) return;
     const voteRow = event.target.closest('[data-vote]');
     if (voteRow) {
       toggleVote(voteRow.dataset.id);
+      return;
+    }
+    const stepButton = event.target.closest('[data-step]');
+    if (stepButton) {
+      stepTimer(stepButton);
+      return;
+    }
+    const impostorButton = event.target.closest('[data-impostor-step]');
+    if (impostorButton) {
+      stepImpostors(impostorButton);
       return;
     }
     const target = event.target.closest('[data-action]');
@@ -1493,22 +1514,6 @@
     } else if (target.id === 'customImpostor') {
       hostDraft.customImpostor = target.value;
       setSetupError('');
-    } else if (target.id === 'timerSlider' || target.id === 'voteSlider' || target.id === 'guessSlider') {
-      const value = Number(target.value);
-      if (target.id === 'voteSlider') hostDraft.voteSec = value;
-      else if (target.id === 'guessSlider') hostDraft.guessSec = value;
-      else hostDraft.timerSec = value;
-      setSetupError('');
-      const previewId = target.id === 'voteSlider' ? 'votePreview' : target.id === 'guessSlider' ? 'guessPreview' : 'timerPreview';
-      const preview = document.getElementById(previewId);
-      if (preview) {
-        preview.textContent = Number.isFinite(value) && value > 0
-          ? formatTime(Math.round(value))
-          : '--:--';
-      }
-    } else if (target.id === 'impostorSlider') {
-      const label = document.getElementById('impostorCountLabel');
-      if (label) label.textContent = `${Number(target.value)} impostors`;
     } else if (target.id === 'hostClueInput') {
       inputs.clue = target.value;
       clearInlineError('hostClueError');
@@ -1519,19 +1524,6 @@
       inputs.guess = target.value;
       clearInlineError('guessError');
     }
-  }
-
-  function handleAppChange(event) {
-    const target = event.target;
-    if (!target) return;
-
-    if (target.id === 'impostorSlider') {
-      emitAck('host:impostors', { impostors: Number(target.value) }, (response) => {
-        if (!response.ok) showToast(response.error || 'Could not change the role split.');
-      });
-      return;
-    }
-
   }
 
   function toggleVote(id) {
@@ -1575,7 +1567,6 @@
   function bindApp() {
     appEl.addEventListener('click', handleAppClick);
     appEl.addEventListener('input', handleAppInput);
-    appEl.addEventListener('change', handleAppChange);
     appEl.addEventListener('submit', handleAppSubmit);
   }
 
